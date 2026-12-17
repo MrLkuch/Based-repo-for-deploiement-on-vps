@@ -1,0 +1,71 @@
+# =============================================================================
+# Déploiement automatique sur le VPS (vm-02)
+#
+# Déclencheurs : push sur main, ou lancement manuel (onglet Actions).
+# Le job se connecte en SSH au VPS et exécute deploy.sh ; il passe au rouge
+# si le script échoue (build cassé, API qui ne répond pas...).
+#
+# Secrets requis (Settings > Secrets and variables > Actions) :
+#   SSH_HOST, SSH_PORT, SSH_USER, SSH_PRIVATE_KEY, SSH_KNOWN_HOSTS, APP_DIR
+# =============================================================================
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Deux pushes rapprochés : les déploiements passent l'un après l'autre,
+# jamais en parallèle. On n'annule pas un déploiement en cours (cela pourrait
+# laisser le serveur à moitié mis à jour).
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+# Le workflow n'a besoin que de lire le dépôt.
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Déploiement sur le VPS
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      # Vérification de l'identité du serveur : on extrait l'empreinte SHA256
+      # de la clé hôte depuis SSH_KNOWN_HOSTS. ssh-action refusera de se
+      # connecter si le serveur présente une autre clé (attaque man-in-the-middle).
+      - name: Charger la clé hôte connue (known_hosts)
+        id: hostkey
+        env:
+          KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$KNOWN_HOSTS" > "$RUNNER_TEMP/known_hosts"
+          fp="$(ssh-keygen -l -E sha256 -f "$RUNNER_TEMP/known_hosts" | awk '/ED25519/ {print $2; exit}')"
+          rm -f "$RUNNER_TEMP/known_hosts"
+          if [ -z "$fp" ]; then
+            echo "::error::Aucune clé ED25519 trouvée dans le secret SSH_KNOWN_HOSTS"
+            exit 1
+          fi
+          echo "fingerprint=$fp" >> "$GITHUB_OUTPUT"
+
+      # Action épinglée sur une version précise (jamais @master) : le code
+      # exécuté avec nos secrets ne peut pas changer sans que nous le décidions.
+      - name: Déployer via SSH
+        uses: appleboy/ssh-action@v1.2.5
+        env:
+          APP_DIR: ${{ secrets.APP_DIR }}
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          port: ${{ secrets.SSH_PORT }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          fingerprint: ${{ steps.hostkey.outputs.fingerprint }}
+          envs: APP_DIR
+          command_timeout: 15m
+          script: |
+            set -e
+            cd "$APP_DIR"
+            bash ./deploy.sh

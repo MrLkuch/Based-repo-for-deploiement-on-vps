@@ -1,0 +1,4 @@
+# Les scripts shell doivent garder des fins de ligne Unix (LF), même depuis Windows.
+# Sinon : "/usr/bin/env: 'bash\r': No such file or directory" sur le VPS.
+*.sh text eol=lf
+*.yml text eol=lf
