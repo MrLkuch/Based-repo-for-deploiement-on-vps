@@ -27,6 +27,6 @@ export const bookRouter = Router();
 bookRouter.use(authenticate);
 bookRouter.get("/", validateBookQuery, bookController.list);
 bookRouter.get("/:id", validateIdParam, bookController.get);
-bookRouter.post("/", requireAdmin, validateBook, bookController.create);
+bookRouter.post("/", validateBook, bookController.create);
 bookRouter.put("/:id", requireAdmin, validateIdParam, validateBook, bookController.update);
 bookRouter.delete("/:id", requireAdmin, validateIdParam, bookController.remove);
