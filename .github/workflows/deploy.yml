@@ -36,6 +36,8 @@ jobs:
       # Vérification de l'identité du serveur : on extrait l'empreinte SHA256
       # de la clé hôte depuis SSH_KNOWN_HOSTS. ssh-action refusera de se
       # connecter si le serveur présente une autre clé (attaque man-in-the-middle).
+      # ssh-action (client SSH en Go) négocie la clé hôte ECDSA en priorité :
+      # SSH_KNOWN_HOSTS doit donc contenir la ligne ecdsa-sha2-nistp256 du VPS.
       - name: Charger la clé hôte connue (known_hosts)
         id: hostkey
         env:
@@ -43,12 +45,13 @@ jobs:
         run: |
           set -euo pipefail
           printf '%s\n' "$KNOWN_HOSTS" > "$RUNNER_TEMP/known_hosts"
-          fp="$(ssh-keygen -l -E sha256 -f "$RUNNER_TEMP/known_hosts" | awk '/ED25519/ {print $2; exit}')"
+          fp="$(ssh-keygen -l -E sha256 -f "$RUNNER_TEMP/known_hosts" | awk 'NR==1 {print $2}')"
           rm -f "$RUNNER_TEMP/known_hosts"
           if [ -z "$fp" ]; then
-            echo "::error::Aucune clé ED25519 trouvée dans le secret SSH_KNOWN_HOSTS"
+            echo "::error::Le secret SSH_KNOWN_HOSTS ne contient aucune clé hôte valide"
             exit 1
           fi
+          echo "Empreinte attendue du serveur : $fp"
           echo "fingerprint=$fp" >> "$GITHUB_OUTPUT"
 
       # Action épinglée sur une version précise (jamais @master) : le code
